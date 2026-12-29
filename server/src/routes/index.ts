@@ -1,0 +1,35 @@
+import * as rp from '../controllers/reports';
+import * as x from '../controllers/collab';
+import * as w from '../controllers/work';
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import * as c from '../controllers/auth';
+import * as u from '../controllers/users';
+import * as d from '../controllers/dashboard';
+import { allow, protect } from '../middleware/auth';
+
+export const router = Router();
+const limiter = rateLimit({ windowMs: 15 * 60_000, limit: 20 });
+
+router.post('/auth/register', limiter, c.register);
+router.post('/auth/login', limiter, c.login);
+router.get('/auth/me', protect, c.me);
+router.route('/users').all(protect, allow('admin')).get(u.list).post(c.addUser);
+router.route('/users/:id').all(protect, allow('admin')).get(u.get).put(u.update).delete(u.remove);
+router.get('/dashboard/stats', protect, d.stats);
+router.get('/options', protect, w.options);
+router.get('/projects', protect, w.listProjects);
+router.post('/projects', protect, allow('admin'), w.saveProject);
+router.route('/projects/:id').all(protect, allow('admin')).put(w.saveProject).delete(w.removeProject);
+router.route('/tasks').all(protect).get(w.listTasks).post(w.createTask);
+router.patch('/tasks/:id/status', protect, w.setStatus);
+router.route('/tasks/:id').all(protect).put(w.updateTask).delete(w.removeTask);
+router.route('/tasks/:id/comments').all(protect, x.loadTask).get(x.listComments).post(x.addComment);
+router.get('/tasks/:id/details', protect, x.loadTask, x.details);
+router.post('/tasks/:id/attachments', protect, x.loadTask, x.upload, x.addAttachment);
+router.get('/tasks/:id/attachments/:fileId', protect, x.loadTask, x.download);
+router.get('/notifications', protect, x.listNotifications);
+router.patch('/notifications/:id/read', protect, x.readNotification);
+router.get('/dashboard/overview', protect, rp.overview);
+router.get('/dashboard/member-stats', protect, rp.memberStats);
+router.get('/dashboard/activity', protect, x.recentActivity);
