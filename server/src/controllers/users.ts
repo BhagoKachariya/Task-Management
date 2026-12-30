@@ -3,7 +3,7 @@ import { z } from 'zod';
 import * as users from '../services/users';
 import { toPublic } from '../services/auth';
 import { ROLES } from '../models/User';
-import { updateUserSchema } from '../validators/auth';
+import { updateUserSchema, approveUserSchema } from '../validators/auth';
 
 const querySchema = z.object({
   search: z.string().max(100).default(''),
@@ -21,6 +21,10 @@ export const get: RequestHandler<{ id: string }> = async (req, res) => {
 };
 export const update: RequestHandler<{ id: string }> = async (req, res) => {
   const user = await users.updateUser(req.params.id, res.locals.user.id, updateUserSchema.parse(req.body));
+  res.json({ user: toPublic(user) });
+};
+export const approve: RequestHandler<{ id: string }> = async (req, res) => {
+  const user = await users.approveUser(req.params.id, res.locals.user.id, approveUserSchema.parse(req.body));
   res.json({ user: toPublic(user) });
 };
 export const remove: RequestHandler<{ id: string }> = async (req, res) => {

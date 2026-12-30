@@ -15,7 +15,9 @@ export const protect: RequestHandler = async (req, res, next) => {
   }
   // Read role and status from the database so changes apply immediately
   const user = await User.findById(id);
-  if (!user?.isActive) throw new AppError(401, 'Account unavailable');
+  if (!user) throw new AppError(401, 'Account not found');
+  if (!user.isActive) throw new AppError(401, 'Your account is deactivated. Contact an admin.');
+  if (user.status === 'rejected') throw new AppError(401, 'Your account was rejected. Contact an admin.');
   res.locals.user = user;
   next();
 };

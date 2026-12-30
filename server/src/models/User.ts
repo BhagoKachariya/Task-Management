@@ -12,6 +12,9 @@ const userSchema = new Schema({
   designation: String,
   profileImage: String,
   isActive: { type: Boolean, default: true },
+  emailVerified: { type: Boolean, default: false },
+  status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'approved', index: true },
+  manager: { type: Schema.Types.ObjectId, ref: 'User', index: true },
   joiningDate: { type: Date, default: Date.now },
   // Unique + sparse: the database allows only one self-registered first admin
   isFirstAdmin: { type: Boolean, unique: true, sparse: true, select: false },

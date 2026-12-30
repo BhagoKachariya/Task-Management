@@ -1,6 +1,8 @@
+import { myDay, sendMyDay, aiDay } from '../controllers/myday';
 import * as rp from '../controllers/reports';
 import * as x from '../controllers/collab';
 import * as w from '../controllers/work';
+import * as t from '../controllers/todo';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import * as c from '../controllers/auth';
@@ -10,13 +12,22 @@ import { allow, protect } from '../middleware/auth';
 
 export const router = Router();
 const limiter = rateLimit({ windowMs: 15 * 60_000, limit: 20 });
+const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10 });
 
 router.post('/auth/register', limiter, c.register);
-router.post('/auth/login', limiter, c.login);
+router.post('/auth/login', authLimiter, c.login);
+router.post('/auth/signup', authLimiter, c.signup);
+router.post('/auth/verify-otp', rateLimit({ windowMs: 15 * 60_000, limit: 20 }), c.verifyOtp);
 router.get('/auth/me', protect, c.me);
 router.route('/users').all(protect, allow('admin')).get(u.list).post(c.addUser);
 router.route('/users/:id').all(protect, allow('admin')).get(u.get).put(u.update).delete(u.remove);
+router.patch('/users/:id/approve', protect, allow('admin'), u.approve);
+router.get('/todos', protect, allow('admin'), t.listTodos);
+router.get('/eods', protect, allow('admin'), t.listEods);
 router.get('/dashboard/stats', protect, d.stats);
+router.get('/my-day', protect, myDay);
+router.post('/my-day/send', protect, sendMyDay);
+router.post('/my-day/ai', protect, rateLimit({ windowMs: 60_000, limit: 15 }), aiDay);
 router.get('/options', protect, w.options);
 router.get('/projects', protect, w.listProjects);
 router.post('/projects', protect, allow('admin'), w.saveProject);

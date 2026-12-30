@@ -3,7 +3,7 @@ import { Project } from '../models/Project';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { User } from '../models/User';
-import { updateUserSchema } from '../validators/auth';
+import { updateUserSchema, approveUserSchema } from '../validators/auth';
 import { AppError } from '../utils/AppError';
 
 export async function listUsers(search: string, role: string, page: number) {
@@ -31,7 +31,28 @@ export async function updateUser(id: string, actorId: string, data: z.infer<type
   const user = await findUser(id);
   if (id === actorId && (data.isActive === false || (data.role && data.role !== 'admin')))
     throw new AppError(400, 'You cannot deactivate or demote yourself');
+  if (data.manager === '') delete data.manager;
   user.set({ ...data, ...(data.password && { password: await bcrypt.hash(data.password, 12) }) });
+  return user.save();
+}
+
+export async function approveUser(id: string, actorId: string, data: z.infer<typeof approveUserSchema>) {
+  const user = await findUser(id);
+  if (user.status !== 'pending') throw new AppError(400, 'Only pending accounts can be approved or rejected');
+  if (data.status === 'rejected') {
+    user.set({ status: 'rejected', role: 'member', manager: undefined });
+    await user.save();
+    return user;
+  }
+  // approved
+  const updates: Record<string, unknown> = { status: 'approved', role: data.role ?? 'member' };
+  if (data.manager) {
+    const mgr = await User.findById(data.manager);
+    if (!mgr || !mgr.isActive || mgr.role !== 'manager' && mgr.role !== 'admin')
+      throw new AppError(400, 'Manager must be an active manager or admin');
+    updates.manager = data.manager;
+  }
+  user.set(updates);
   return user.save();
 }
 

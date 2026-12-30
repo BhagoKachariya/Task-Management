@@ -13,10 +13,11 @@ import {
   Settings,
   Sun,
   Users,
+  Shield,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAppDispatch, useAppSelector, logout } from '../store';
 import { useToast } from '../components/ui';
 import { useAppContext } from '../context/AppContext';
@@ -27,17 +28,20 @@ import { Brand } from '../components/Brand';
 import TaskModal from '../components/TaskModal';
 
 const NAV = [
+  { to: '/my-day', label: 'My day', icon: ListIcon },
   { to: '/board', label: 'Board', icon: Columns3 },
   { to: '/backlog', label: 'Backlog', icon: Layers },
   { to: '/list', label: 'List', icon: ListIcon },
   { to: '/reports', label: 'Reports', icon: BarChart3 },
   { to: '/team', label: 'Team', icon: Users, adminOnly: true },
+  { to: '/admin-panel', label: 'Admin Panel', icon: Shield, adminOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/board': 'Board',
+  '/my-day': 'My day',
   '/backlog': 'Backlog',
   '/list': 'List',
   '/tasks': 'List',
@@ -45,6 +49,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/reports': 'Reports',
   '/projects': 'Projects',
   '/team': 'Team',
+  '/admin-panel': 'Admin Panel',
   '/settings': 'Settings',
 };
 
@@ -141,6 +146,11 @@ export default function AppLayout() {
     })),
   ];
 
+  // Members get a focused workspace: only these pages
+  const member = user.role === 'member';
+  const MEMBER_PAGES = ['/my-day', '/board', '/settings'];
+  if (member && !MEMBER_PAGES.includes(pathname)) return <Navigate to="/my-day" replace />;
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -154,6 +164,7 @@ export default function AppLayout() {
           <Brand onNavigate={() => setMobileOpen(false)} />
         </div>
 
+        {!member && (
         <div className="topbar__section">
           <Dropdown
             label="Projects menu"
@@ -224,9 +235,11 @@ export default function AppLayout() {
             )}
           </Dropdown>
         </div>
+        )}
 
         <div className="topbar__spacer" />
 
+        {!member && (
         <form className="topbar__search" role="search" onSubmit={onSearch}>
           <Search size={15} className="search-icon" aria-hidden="true" />
           <input
@@ -239,12 +252,15 @@ export default function AppLayout() {
             aria-keyshortcuts="/"
           />
         </form>
+        )}
 
         <div className="topbar__section">
+          {!member && (
           <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
             <Plus size={16} aria-hidden="true" />
             <span>Create</span>
           </Button>
+          )}
           <Notifications />
           <IconButton
             label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
@@ -325,6 +341,7 @@ export default function AppLayout() {
           </div>
 
           <div className="sidebar__scroll">
+            {!member && (
             <div className="sidebar__project">
               <Dropdown
                 label="Select project"
@@ -368,9 +385,10 @@ export default function AppLayout() {
                 </Link>
               </Dropdown>
             </div>
+            )}
 
             <p className="sidebar__section-label">Workspace</p>
-            {NAV.filter((item) => !item.adminOnly || user.role === 'admin').map((item) => {
+            {NAV.filter((item) => (member ? MEMBER_PAGES.includes(item.to) : !item.adminOnly || user.role === 'admin')).map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink
@@ -403,7 +421,7 @@ export default function AppLayout() {
         </aside>
 
         <main className="app-main">
-          <Breadcrumbs />
+          {!member && <Breadcrumbs />}
           <div className="page-content">
             <Outlet />
           </div>
