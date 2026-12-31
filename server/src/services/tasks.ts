@@ -15,42 +15,41 @@ type Input = z.infer<typeof taskSchema>;
 const ALL = Object.keys(taskSchema.shape);
 
 export const startOfToday = () => new Date(new Date().toISOString().slice(0, 10));
-export const managedIds = async (a: Actor) =>
-  a.role === 'manager' ? (await Project.find({ manager: a.id }).distinct('_id')).map(String) : [];
 
-export function editable(a: Actor, t: { project?: unknown; createdBy: unknown; assignedTo: unknown }, managed: string[]) {
-  if (a.role === 'admin' || managed.includes(String(t.project))) return ALL;
-  const assigned = String(t.assignedTo) === a.id;
-  if (assigned && String(t.createdBy) === a.id) return ALL.filter((f) => f !== 'assignedTo' && f !== 'project');
-  return assigned ? ['status', 'priority', 'actualHours'] : [];
+// Flowline is a personal workspace now: every user works on their own tasks.
+// These helpers stay in place so existing callers keep working.
+export const managedIds = async (_a: Actor) => [] as string[];
+
+export function editable(a: Actor, t: { project?: unknown; createdBy: unknown; assignedTo: unknown }, _managed?: string[]) {
+  if (String(t.assignedTo) === a.id || String(t.createdBy) === a.id) return ALL;
+  return [];
 }
 
-export const visible = (a: Actor, managed: string[]) =>
-  a.role === 'admin' ? {} : { $or: [{ assignedTo: a.id }, { createdBy: a.id }, { project: { $in: managed } }] };
+export const visible = (a: Actor, _managed?: string[]) => ({
+  $or: [{ assignedTo: a.id }, { createdBy: a.id }],
+});
 
-async function checkLinks(a: Actor, projectId: unknown, assignee: string, managed: string[]) {
+async function checkLinks(a: Actor, projectId: unknown, assignee: string) {
   const user = await User.findById(assignee);
   if (!user?.isActive) throw new AppError(400, 'Choose an active member');
-  const manages = a.role === 'admin' || managed.includes(String(projectId));
-  if (assignee !== a.id && !manages) throw new AppError(403, 'You can only assign tasks in projects you manage');
+  if (assignee !== a.id && a.role !== 'admin') throw new AppError(403, 'You can only assign tasks to yourself');
   if (!projectId) return null;
-  const project = await Project.findById(projectId);
-  if (!project || project.status === 'Archived') throw new AppError(400, 'Project is unavailable');
-  const team = [String(project.manager), ...project.members.map(String)];
-  if (!manages && !team.includes(a.id)) throw new AppError(403, 'You are not on this project');
-  if (!team.includes(assignee) && user.role !== 'admin') throw new AppError(400, 'Assignee is not on this project');
+  const project = await Project.findOne({ _id: projectId, manager: a.id });
+  if (!project) throw new AppError(400, 'Choose one of your own projects');
+  if (project.status === 'Archived') throw new AppError(400, 'This project is archived. Choose another project or restore it first.');
   return project;
 }
 
 export async function createTask(a: Actor, data: Input) {
   if (!data.title) throw new AppError(400, 'Title is required');
   const assignedTo = data.assignedTo ?? a.id;
-  const project = await checkLinks(a, data.project, assignedTo, await managedIds(a));
+  const project = await checkLinks(a, data.project, assignedTo);
   const counter = await mongoose.connection.collection<{ _id: string; seq: number }>('counters')
     .findOneAndUpdate({ _id: 'task' }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: 'after' });
   const task = await Task.create({ ...data, assignedTo, createdBy: a.id, taskId: `${project?.key ?? 'TASK'}-${counter!.seq}` });
   await log(task._id, a.id, `created the task with status ${task.status}`);
   await notify([assignedTo], a.id, task._id, `You were assigned ${task.taskId}`);
+  return task;
 }
 
 export async function findTask(a: Actor, id: string, managed: string[]) {
@@ -63,15 +62,16 @@ export async function updateTask(a: Actor, id: string, data: Input) {
   const managed = await managedIds(a);
   const task = await findTask(a, id, managed);
   const allowed = editable(a, task, managed);
-  if (Object.keys(data).some((k) => !allowed.includes(k))) throw new AppError(403, 'You cannot change those fields');
+  if (!allowed.length || Object.keys(data).some((k) => !allowed.includes(k))) throw new AppError(403, 'You cannot change those fields');
   const project = data.project === undefined ? task.project : data.project;
   const assignee = data.assignedTo === undefined ? task.assignedTo : (data.assignedTo ?? a.id);
-  if (String(project) !== String(task.project) || String(assignee) !== String(task.assignedTo))
-    await checkLinks(a, project, String(assignee), managed);
-  const before = { status: task.status, assignee: String(task.assignedTo) };
+  const projectChanged = String(project) !== String(task.project);
+  if (projectChanged || String(assignee) !== String(task.assignedTo))
+    await checkLinks(a, project, String(assignee));
+  const before = { status: task.status, assignee: String(task.assignedTo), project: task.project ? String(task.project) : '' };
   task.set({ ...data, assignedTo: assignee });
   if (!task.isModified()) return;
-  await task.save();
+  await task.save({ validateModifiedOnly: true });
   const changes: string[] = [];
   if (task.status !== before.status) {
     changes.push(`changed status from ${before.status} to ${task.status}`);
@@ -82,6 +82,14 @@ export async function updateTask(a: Actor, id: string, data: Input) {
     changes.push(`reassigned the task to ${user?.fullName}`);
     await notify([task.assignedTo], a.id, task._id, `You were assigned ${task.taskId}`);
   }
+  if (projectChanged) {
+    if (task.project) {
+      const target = await Project.findById(task.project);
+      changes.push(`moved the task to project ${target?.name ?? ''}`.trim());
+    } else {
+      changes.push('removed the task from its project');
+    }
+  }
   await log(task._id, a.id, changes.join(' and ') || 'updated the task');
 }
 
@@ -90,7 +98,10 @@ export async function deleteTask(a: Actor, id: string) {
   const task = await findTask(a, id, managed);
   if (!editable(a, task, managed).includes('title')) throw new AppError(403, 'You cannot delete this task');
   await task.deleteOne();
-  await Promise.all([Comment.deleteMany({ task: id }), Notification.deleteMany({ task: id }),
-    ...task.attachments.map((f) => fs.rm(path.join(process.cwd(), 'src', 'uploads', f.file!), { force: true }))]);
+  await Promise.all([
+    Comment.deleteMany({ task: id }),
+    Notification.deleteMany({ task: id }),
+    ...task.attachments.map((f) => fs.rm(path.join(process.cwd(), 'src', 'uploads', f.file!), { force: true })),
+  ]);
   await log(task._id, a.id, `deleted ${task.taskId}`);
 }

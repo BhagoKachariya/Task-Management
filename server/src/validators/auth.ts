@@ -12,8 +12,8 @@ export const signupSchema = z.object({
   email,
   password,
   confirmPassword: z.string().min(1, 'Confirm your password'),
-  department: z.string().trim().min(1, 'Department is required'),
-  designation: z.string().trim().min(1, 'Designation is required'),
+  department: z.string().trim().optional(),
+  designation: z.string().trim().optional(),
 }).refine((d) => d.password === d.confirmPassword, { message: 'Passwords do not match', path: ['confirmPassword'] });
 export const updateUserSchema = z.object({
   fullName: z.string().trim().min(2), email, password, role: z.enum(ROLES),

@@ -7,8 +7,7 @@ const ThemeContext = createContext<ThemeContextValue>({ dark: false, toggle: () 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [dark, setDark] = useState(() => {
     const stored = localStorage.getItem('theme');
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    return stored ? stored === 'dark' : prefersDark;
+    return stored ? stored === 'dark' : true;
   });
 
   useEffect(() => {

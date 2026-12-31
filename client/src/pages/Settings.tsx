@@ -1,90 +1,116 @@
-import { useAppSelector } from '../store';
+import { LogOut, Palette, UserRound } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useAppDispatch, useAppSelector, logout } from '../store';
 import { useTheme } from '../components/ThemeProvider';
 import { Avatar, Button, useToast } from '../components/ui';
-import { logout } from '../store';
-import { useAppDispatch } from '../store';
 
 export default function Settings() {
   const user = useAppSelector((state) => state.auth.user)!;
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
   const { dark, toggle } = useTheme();
   const toast = useToast();
 
-  return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1 className="page-head__title">Settings</h1>
-          <p className="page-head__subtitle">Account, appearance, and workspace preferences.</p>
-        </div>
-      </div>
+  const signOut = () => {
+    dispatch(logout());
+    toast('Signed out', 'success');
+    navigate('/login', { replace: true });
+  };
 
-      <div className="stack gap-3" style={{ maxWidth: 720 }}>
-        <section className="card card__body">
-          <h2 className="card__title">Profile</h2>
-          <div className="row gap-3" style={{ marginTop: 10 }}>
-            <Avatar name={user.fullName} size="lg" />
-            <div className="stack gap-1">
-              <p className="small text-2" style={{ margin: 0 }}>
-                <b>{user.fullName}</b>
-              </p>
-              <p className="tiny muted" style={{ margin: 0 }}>
-                {user.email}
-              </p>
-              <p className="tiny muted" style={{ margin: 0 }}>
-                Role: {user.role}
-              </p>
+  return (
+    <div className="settings-page">
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">Preferences</p>
+          <h1 className="page-head__title">Settings</h1>
+          <p className="page-head__subtitle">Manage your profile, appearance and session.</p>
+        </div>
+      </header>
+
+      <div className="settings-stack">
+        <section className="panel settings-card" aria-labelledby="settings-profile">
+          <div className="settings-card__head">
+            <span className="settings-card__icon"><UserRound size={17} /></span>
+            <div>
+              <h2 className="panel__title" id="settings-profile">Profile</h2>
+              <p className="panel__sub">Your personal Flowline workspace details.</p>
             </div>
           </div>
-          <p className="tiny muted" style={{ marginTop: 10 }}>
-            Profile details are managed by your workspace administrator.
-          </p>
-        </section>
-
-        <section className="card card__body">
-          <h2 className="card__title">Appearance</h2>
-          <p className="tiny muted" style={{ marginTop: 4 }}>
-            Switch between light and dark themes. Your choice is saved on this device.
-          </p>
-          <div className="row gap-2" style={{ marginTop: 10 }}>
-            <Button
-              variant={dark ? 'secondary' : 'primary'}
-              size="sm"
-              onClick={() => {
-                if (dark) toggle();
-                toast('Light theme enabled', 'success');
-              }}
-            >
-              Light
-            </Button>
-            <Button
-              variant={dark ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => {
-                if (!dark) toggle();
-                toast('Dark theme enabled', 'success');
-              }}
-            >
-              Dark
-            </Button>
+          <div className="settings-profile">
+            <Avatar name={user.fullName} size="lg" />
+            <div className="settings-profile__info">
+              <p className="settings-profile__name">{user.fullName}</p>
+              <p className="settings-profile__email">{user.email}</p>
+              <div className="settings-profile__tags">
+                <span className="badge badge--accent">Personal workspace</span>
+                {user.designation && <span className="badge badge--muted">{user.designation}</span>}
+              </div>
+            </div>
           </div>
         </section>
 
-        <section className="card card__body">
-          <h2 className="card__title">Session</h2>
-          <p className="tiny muted" style={{ marginTop: 4 }}>
-            Sign out of Flowline on this device.
-          </p>
-          <div className="row gap-2" style={{ marginTop: 10 }}>
-            <Button
-              variant="danger-ghost"
+        <section className="panel settings-card" aria-labelledby="settings-appearance">
+          <div className="settings-card__head">
+            <span className="settings-card__icon"><Palette size={17} /></span>
+            <div>
+              <h2 className="panel__title" id="settings-appearance">Appearance</h2>
+              <p className="panel__sub">Choose how Flowline looks on this device.</p>
+            </div>
+          </div>
+          <div className="theme-options" role="group" aria-label="Theme">
+            <button
+              type="button"
+              className={`theme-option ${!dark ? 'theme-option--active' : ''}`}
+              aria-pressed={!dark}
               onClick={() => {
-                dispatch(logout());
-                toast('Signed out', 'success');
+                if (dark) {
+                  toggle();
+                  toast('Light theme enabled', 'success');
+                }
               }}
             >
-              Sign out
-            </Button>
+              <span className="theme-option__preview theme-option__preview--light">
+                <span /><span /><span />
+              </span>
+              <span className="theme-option__text">
+                <b>Light</b>
+                <span>Bright and clean</span>
+              </span>
+              {!dark && <span className="theme-option__check">✓</span>}
+            </button>
+            <button
+              type="button"
+              className={`theme-option ${dark ? 'theme-option--active' : ''}`}
+              aria-pressed={dark}
+              onClick={() => {
+                if (!dark) {
+                  toggle();
+                  toast('Dark theme enabled', 'success');
+                }
+              }}
+            >
+              <span className="theme-option__preview theme-option__preview--dark">
+                <span /><span /><span />
+              </span>
+              <span className="theme-option__text">
+                <b>Dark</b>
+                <span>Focused and easy on the eyes</span>
+              </span>
+              {dark && <span className="theme-option__check">✓</span>}
+            </button>
+          </div>
+        </section>
+
+        <section className="panel settings-card" aria-labelledby="settings-session">
+          <div className="settings-card__head">
+            <span className="settings-card__icon"><LogOut size={17} /></span>
+            <div>
+              <h2 className="panel__title" id="settings-session">Session</h2>
+              <p className="panel__sub">Sign out of Flowline on this device.</p>
+            </div>
+          </div>
+          <div>
+            <Button variant="danger-ghost" onClick={signOut}>Sign out</Button>
           </div>
         </section>
       </div>

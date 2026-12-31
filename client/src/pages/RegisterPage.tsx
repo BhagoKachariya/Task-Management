@@ -1,30 +1,18 @@
-import { Mail, Lock, User as UserIcon, Building2, Briefcase } from 'lucide-react';
+import { Loader2, Mail, User as UserIcon } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { signUp, useAppDispatch, useAppSelector } from '../store';
-import { Brand } from '../components/Brand';
-import { Button } from '../components/ui';
+import { AuthShell, Button, PasswordInput } from '../components/ui';
 
 const schema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required'),
   email: z.email('Enter a valid email'),
   password: z.string().min(8, 'Use at least 8 characters'),
   confirmPassword: z.string().min(1, 'Confirm your password'),
-  department: z.string().trim().min(1, 'Department is required'),
-  designation: z.string().trim().min(1, 'Designation is required'),
 }).refine((d) => d.password === d.confirmPassword, { message: 'Passwords do not match', path: ['confirmPassword'] });
 type Values = z.infer<typeof schema>;
-
-const FIELD_ICONS: Record<string, React.ReactNode> = {
-  fullName: <UserIcon size={14} />,
-  email: <Mail size={14} />,
-  password: <Lock size={14} />,
-  confirmPassword: <Lock size={14} />,
-  department: <Building2 size={14} />,
-  designation: <Briefcase size={14} />,
-};
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -38,41 +26,30 @@ export default function RegisterPage() {
     if (signUp.fulfilled.match(result)) navigate('/', { replace: true });
   };
 
-  const field = (name: keyof Values, label: string, type = 'text') => (
-    <label className="field field--required">
-      <span className="field__label">
-        <span className="field__label__icon">{FIELD_ICONS[name]}</span>
-        {label}
-      </span>
-      <input type={type} className="input" {...register(name)} />
-      {errors[name] && <span className="field__error">{errors[name]?.message}</span>}
-    </label>
-  );
-
   return (
-    <main className="grid min-h-screen place-items-center bg-bg p-4 text-text">
-      <Brand />
-      <form className="w-full max-w-sm stack gap-3 card card__body" onSubmit={handleSubmit(onSubmit)}>
-        <div className="stack gap-1">
-          <h1 className="text-lg font-bold">Create an account</h1>
-          <p className="tiny muted">Set up your profile. An admin must approve it before you can sign in.</p>
-        </div>
-        {field('fullName', 'Full name')}
-        {field('email', 'Email', 'email')}
-        {field('department', 'Department')}
-        {field('designation', 'Designation')}
-        {field('password', 'Password', 'password')}
-        {field('confirmPassword', 'Confirm password', 'password')}
+    <AuthShell title="Create your account" subtitle="Set up your profile to get started." footer={
+      <p className="tiny text-center muted">
+        Already have an account? <button type="button" className="text-accent hover:underline font-medium" onClick={() => navigate('/login')}>Sign in</button>
+      </p>
+    }>
+      <form className="stack gap-3" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <label className="field field--required">
+          <span className="field__label"><UserIcon size={14} /> Full name</span>
+          <input type="text" className="input" autoComplete="name" autoFocus {...register('fullName')} />
+          {errors.fullName && <span className="field__error">{errors.fullName?.message}</span>}
+        </label>
+        <label className="field field--required">
+          <span className="field__label"><Mail size={14} /> Email</span>
+          <input type="email" className="input" autoComplete="email" {...register('email')} />
+          {errors.email && <span className="field__error">{errors.email?.message}</span>}
+        </label>
+        <PasswordInput label="Password" autoComplete="new-password" error={errors.password?.message} {...register('password')} />
+        <PasswordInput label="Confirm password" autoComplete="new-password" error={errors.confirmPassword?.message} {...register('confirmPassword')} />
         {error && <p role="alert" className="field__error">{error}</p>}
         <Button variant="primary" type="submit" disabled={isSubmitting} className="w-full btn--lg">
-          {isSubmitting ? 'Please wait…' : 'Create account'}
+          {isSubmitting ? <><Loader2 size={16} className="spin" /> Creating account…</> : 'Create account'}
         </Button>
-        <p className="tiny text-center muted">
-          Already have an account? <button type="button" className="text-accent hover:underline font-medium" onClick={() => navigate('/login')}>
-            Sign in
-          </button>
-        </p>
       </form>
-    </main>
+    </AuthShell>
   );
 }

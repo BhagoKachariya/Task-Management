@@ -1,35 +1,52 @@
+import { useState } from 'react';
 import TaskFormModal from './TaskFormModal';
 import TaskView from './TaskView';
-import type { Options } from '../hooks/useGet';
 import type { Task } from './taskTypes';
 
 export type { Task } from './taskTypes';
 export { PRIORITIES, STATUSES } from './taskTypes';
 
-export const same = (list: string[]) => list.map((x): [string, string] => [x, x]);
-
 export default function TaskModal({
   task,
-  options,
-  initialProject = '',
   initialStatus = 'To Do',
+  initialProjectId = '',
+  initialEdit = false,
   onClose,
 }: {
   task: Task | 'new';
-  options: Options;
-  initialProject?: string;
   initialStatus?: string;
+  initialProjectId?: string;
+  initialEdit?: boolean;
   onClose: (saved: boolean) => void;
 }) {
-  if (task === 'new') {
+  const [editing, setEditing] = useState(task === 'new' || initialEdit);
+  const [current, setCurrent] = useState<Task | undefined>(task === 'new' ? undefined : task);
+
+  if (editing) {
     return (
       <TaskFormModal
-        options={options}
-        initialProject={initialProject}
+        task={current}
         initialStatus={initialStatus}
-        onClose={onClose}
+        initialProjectId={initialProjectId}
+        onClose={(saved) => {
+          if (saved) onClose(true);
+          else if (current) setEditing(false);
+          else onClose(false);
+        }}
       />
     );
   }
-  return <TaskView task={task} options={options} onClose={onClose} />;
+
+  if (!current) return null;
+
+  return (
+    <TaskView
+      task={current}
+      onEdit={(updated) => {
+        setCurrent(updated);
+        setEditing(true);
+      }}
+      onClose={onClose}
+    />
+  );
 }

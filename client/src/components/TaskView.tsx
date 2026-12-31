@@ -1,23 +1,31 @@
 import {
+  Activity as ActivityIcon,
   AlertTriangle,
   CalendarDays,
-  Pencil,
+  Check,
+  Clock,
+  Copy,
+  ExternalLink,
+  GitBranch,
+  GitPullRequest,
+  MessageSquare,
   Paperclip,
+  Pencil,
   Send,
-  Tag,
-  Target as StatusIcon,
+  Tag as TagIcon,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAppSelector } from '../store';
 import { useGet } from '../hooks/useGet';
 import { api, errorMessage } from '../services/api';
-import { useToast, Avatar, Button, ConfirmDialog, IconButton, Modal, PriorityIcon, Skeleton, StatusBadge } from './ui';
-import type { Options } from '../hooks/useGet';
+import { Avatar, Button, ConfirmDialog, IconButton, Modal, PriorityLabel, Skeleton, StatusBadge, useToast } from './ui';
+import ProjectBadge from './ProjectBadge';
 import type { Task } from './taskTypes';
-import { PRIORITIES, dueLabel, formatDate, timeAgo } from './taskTypes';
+import { PRIORITIES, STATUSES, formatDate, safeExternalUrl, timeAgo } from './taskTypes';
+import { emitTasksChanged } from '../hooks/useTasksChanged';
 
 type Entry = { id: string; by: string; createdAt: string; text?: string; message?: string };
 type Details = {
@@ -26,105 +34,82 @@ type Details = {
   attachments: { id: string; name: string }[];
 };
 
+function overdueFor(status: string, dueDate?: string | null) {
+  if (status === 'Completed' || !dueDate) return false;
+  return new Date(dueDate) < new Date(new Date().toISOString().slice(0, 10));
+}
+
 export default function TaskView({
   task,
-  options,
+  onEdit,
   onClose,
 }: {
   task: Task;
-  options: Options;
+  onEdit: (task: Task) => void;
   onClose: (saved: boolean) => void;
 }) {
   const user = useAppSelector((state) => state.auth.user);
   const toast = useToast();
-  const [form, setForm] = useState<Task>(task);
+  const [current, setCurrent] = useState<Task>(task);
   const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [titleEditing, setTitleEditing] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(task.title);
-  const [descriptionEditing, setDescriptionEditing] = useState(false);
-  const [descriptionDraft, setDescriptionDraft] = useState(task.description ?? '');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | undefined>(undefined);
   const [commentText, setCommentText] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [tagInput, setTagInput] = useState('');
-  const [estimateDraft, setEstimateDraft] = useState(task.estimatedHours?.toString() ?? '');
-  const [actualDraft, setActualDraft] = useState(task.actualHours?.toString() ?? '');
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => setCurrent(task), [task]);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   const { data: details, error: detailsError, reload } = useGet<Details>(`/tasks/${task.id}/details`);
 
-  const can = useMemo(() => new Set(form.editable), [form.editable]);
-  const users = useMemo(() => {
-    const list = [...options.users];
-    if (form.assignedTo && !list.some((item) => item.id === form.assignedTo)) {
-      list.unshift({ id: form.assignedTo, name: form.assigneeName ?? 'Current assignee' });
-    }
-    if (user && !list.some((item) => item.id === user.id)) list.unshift({ id: user.id, name: 'Me' });
-    return list;
-  }, [options.users, form.assignedTo, form.assigneeName, user]);
+  const patchCurrent = (patch: Partial<Task>) => {
+    setCurrent((value) => ({ ...value, ...patch }));
+    setDirty(true);
+  };
 
-  const persist = async (patch: Partial<Task>, successMessage?: string): Promise<boolean> => {
-    setSaving(true);
+  const changeStatus = async (status: string) => {
+    if (status === current.status) return;
+    setBusy(true);
     try {
-      const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
-      await api.put(`/tasks/${task.id}`, clean);
-      setForm((current) => ({ ...current, ...clean, tags: Array.isArray(clean.tags) ? clean.tags : current.tags }));
-      setDirty(true);
-      reload();
-      if (successMessage) toast(successMessage, 'success');
-      return true;
+      await api.patch(`/tasks/${current.id}/status`, { status });
+      patchCurrent({ status, overdue: overdueFor(status, current.dueDate) });
+      toast(`Status updated to ${status}`, 'success');
+      emitTasksChanged();
     } catch (error) {
       toast(errorMessage(error), 'error');
-      return false;
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const saveTitle = async () => {
-    const title = titleDraft.trim();
-    if (title.length < 2) {
-      toast('Title must be at least 2 characters', 'error');
-      return;
+  const changePriority = async (priority: string) => {
+    if (priority === current.priority) return;
+    setBusy(true);
+    try {
+      await api.put(`/tasks/${current.id}`, { priority });
+      patchCurrent({ priority });
+      toast(`Priority updated to ${priority}`, 'success');
+      emitTasksChanged();
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
     }
-    if (await persist({ title }, 'Title updated')) setTitleEditing(false);
   };
 
-  const saveDescription = async () => {
-    if (await persist({ description: descriptionDraft }, 'Description updated')) setDescriptionEditing(false);
-  };
-
-  const cancelTitle = () => {
-    setTitleDraft(form.title);
-    setTitleEditing(false);
-  };
-
-  const cancelDescription = () => {
-    setDescriptionDraft(form.description ?? '');
-    setDescriptionEditing(false);
-  };
-
-  const addTag = () => {
-    const tag = tagInput.trim().replace(/,$/, '');
-    if (!tag) return;
-    if (form.tags.includes(tag)) {
-      setTagInput('');
-      return;
+  const copyBranch = async () => {
+    if (!current.branchName) return;
+    try {
+      await navigator.clipboard.writeText(current.branchName);
+      setCopied(true);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast('Copy is blocked here. Select the branch name and copy it manually.', 'error');
     }
-    setTagInput('');
-    void persist({ tags: [...form.tags, tag].slice(0, 20) }, 'Tags updated');
-  };
-
-  const removeTag = (tag: string) => {
-    void persist({ tags: form.tags.filter((item) => item !== tag) }, 'Tags updated');
-  };
-
-  const commitHours = (field: 'estimatedHours' | 'actualHours') => {
-    const raw = field === 'estimatedHours' ? estimateDraft : actualDraft;
-    const value = raw === '' ? null : Number(raw);
-    if (Number.isNaN(value)) return;
-    void persist({ [field]: value } as Partial<Task>);
   };
 
   const postComment = async () => {
@@ -132,7 +117,7 @@ export default function TaskView({
     if (!text || commentBusy) return;
     setCommentBusy(true);
     try {
-      await api.post(`/tasks/${task.id}/comments`, { text });
+      await api.post(`/tasks/${current.id}/comments`, { text });
       setCommentText('');
       reload();
     } catch (error) {
@@ -148,7 +133,7 @@ export default function TaskView({
     try {
       const body = new FormData();
       body.append('file', file);
-      await api.post(`/tasks/${task.id}/attachments`, body);
+      await api.post(`/tasks/${current.id}/attachments`, body);
       reload();
       toast('Attachment added', 'success');
     } catch (error) {
@@ -160,7 +145,7 @@ export default function TaskView({
 
   const download = async (id: string, name: string) => {
     try {
-      const response = await api.get<Blob>(`/tasks/${task.id}/attachments/${id}`, { responseType: 'blob' });
+      const response = await api.get<Blob>(`/tasks/${current.id}/attachments/${id}`, { responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
       const link = document.createElement('a');
       link.href = url;
@@ -174,8 +159,10 @@ export default function TaskView({
 
   const remove = async () => {
     try {
-      await api.delete(`/tasks/${task.id}`);
+      await api.delete(`/tasks/${current.id}`);
       toast('Task deleted', 'success');
+      setConfirmDelete(false);
+      emitTasksChanged();
       onClose(true);
     } catch (error) {
       toast(errorMessage(error), 'error');
@@ -183,8 +170,8 @@ export default function TaskView({
   };
 
   const close = () => onClose(dirty);
-
-  const due = form.dueDate ? dueLabel(form) : 'No due date';
+  const prUrl = safeExternalUrl(current.pullRequestUrl);
+  const repoUrl = safeExternalUrl(current.repositoryUrl);
 
   return (
     <>
@@ -192,70 +179,36 @@ export default function TaskView({
         open
         onClose={close}
         scrollable
-        className="modal--create-task"
-        ariaLabel={`Task ${form.taskId}`}
+        size="xl"
+        ariaLabel={`Task ${current.taskId}`}
         header={
           <div className="task-view__header">
             <div className="task-view__head-left">
               <div className="task-view__id">
-                <span className="mono">{form.taskId}</span>
-                <span>·</span>
-                <span>{form.projectName ?? 'Personal'}</span>
-                {form.overdue && (
+                <span className="mono task-view__code">{current.taskId}</span>
+                {(current.projectName || current.projectKey) && (
+                  <ProjectBadge name={current.projectName} projectKey={current.projectKey} />
+                )}
+                {current.overdue && (
                   <span className="badge badge--danger">
                     <AlertTriangle size={12} aria-hidden="true" /> Overdue
                   </span>
                 )}
+                {current.status === 'Completed' && <span className="badge badge--success">Completed</span>}
               </div>
-              {titleEditing ? (
-                <div className="row gap-2" style={{ alignItems: 'center', marginTop: 4 }}>
-                  <input
-                    className="input"
-                    style={{ fontSize: 18, fontWeight: 700, padding: '6px 12px', height: 'auto', minHeight: 'auto' }}
-                    value={titleDraft}
-                    onChange={(event) => setTitleDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        void saveTitle();
-                      }
-                      if (event.key === 'Escape') cancelTitle();
-                    }}
-                    autoFocus
-                    aria-label="Task title"
-                  />
-                  <Button size="sm" variant="primary" onClick={() => void saveTitle()} disabled={saving}>
-                    Save
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={cancelTitle}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <h2 className="task-view__title">{form.title}</h2>
-              )}
-              <div className="tiny muted" style={{ marginTop: 3 }}>
-                Created by {form.creatorName ?? 'unnamed'} ·{' '}
-                {form.startDate ? `Starts ${formatDate(form.startDate)}` : 'No start date'}
-              </div>
+              <h2 className="task-view__title">{current.title}</h2>
+              <p className="task-view__sub">
+                Created {current.createdAt ? formatDate(current.createdAt) : 'recently'}
+                {current.creatorName ? ` by ${current.creatorName}` : ''}
+              </p>
             </div>
             <div className="task-view__head-actions">
-              {can.has('title') && !titleEditing && (
-                <IconButton
-                  label="Edit title"
-                  onClick={() => {
-                    setTitleDraft(form.title);
-                    setTitleEditing(true);
-                  }}
-                >
-                  <Pencil size={17} />
-                </IconButton>
-              )}
-              {can.has('title') && (
-                <Button variant="danger-ghost" size="sm" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 size={15} /> Delete
-                </Button>
-              )}
+              <Button variant="secondary" size="sm" onClick={() => onEdit(current)}>
+                <Pencil size={14} aria-hidden="true" /> Edit Task
+              </Button>
+              <IconButton label="Delete task" onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={17} />
+              </IconButton>
               <IconButton label="Close task" onClick={close}>
                 <X size={19} />
               </IconButton>
@@ -264,324 +217,163 @@ export default function TaskView({
         }
         footer={
           <>
-            <span className="tiny muted">
-              {saving ? 'Saving changes…' : dirty ? 'Changes saved to this task' : 'No unsaved changes'}
-              {form.creatorName ? ` · Assigned by ${form.creatorName}` : ''}
-            </span>
+            <span className="tiny muted">{dirty ? 'Changes saved to this task' : 'Viewing task details'}</span>
             <div className="modal-footer-actions">
-              <Button variant="ghost" size="sm" onClick={close}>
-                Close
+              <Button variant="danger-ghost" size="sm" onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={14} /> Delete
               </Button>
-              {can.has('title') && (
-                <Button variant="danger-ghost" size="sm" onClick={() => setConfirmDelete(true)}>
-                  Delete
-                </Button>
-              )}
+              <Button variant="primary" size="sm" onClick={() => onEdit(current)}>
+                <Pencil size={14} /> Edit Task
+              </Button>
             </div>
           </>
         }
       >
-        <div className="stack gap-3">
+        <div className="task-view">
           {detailsError && (
-            <p className="field__error" role="alert">
-              {detailsError}
-            </p>
+            <p className="form-alert form-alert--error" role="alert">{detailsError}</p>
           )}
 
-          <section className="form-card">
-            <div className="form-card__header">
-              <span className="form-card__icon"><Pencil size={13} /></span>
-              <span className="form-card__title">Description</span>
-            </div>
-            <div className="form-card__body stack gap-3">
-              {descriptionEditing ? (
-                <div className="task-description-edit">
-                  <textarea
-                    className="textarea"
-                    style={{ height: 100 }}
-                    value={descriptionDraft}
-                    onChange={(event) => setDescriptionDraft(event.target.value)}
-                    aria-label="Task description"
-                    autoFocus
-                  />
-                  <div className="row gap-2" style={{ justifyContent: 'flex-end' }}>
-                    <Button size="sm" variant="secondary" onClick={cancelDescription}>
-                      Cancel
-                    </Button>
-                    <Button size="sm" variant="primary" onClick={() => void saveDescription()} disabled={saving}>
-                      Save description
-                    </Button>
-                  </div>
+          <section className="detail-panel">
+            <h3 className="detail-panel__title">Overview</h3>
+            <div className="detail-controls">
+              <label className="field">
+                <span className="field__label">Status</span>
+                <select
+                  className="select"
+                  value={current.status}
+                  aria-label="Status"
+                  disabled={busy}
+                  onChange={(event) => void changeStatus(event.target.value)}
+                >
+                  {STATUSES.map((status) => (
+                    <option key={status} value={status}>{status}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field__label">Priority</span>
+                <select
+                  className="select"
+                  value={current.priority}
+                  aria-label="Priority"
+                  disabled={busy}
+                  onChange={(event) => void changePriority(event.target.value)}
+                >
+                  {PRIORITIES.map((priority) => (
+                    <option key={priority} value={priority}>{priority}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="field detail-due">
+                <span className="field__label">Due Date</span>
+                <div className={`detail-due__value ${current.overdue ? 'detail-due__value--overdue' : ''}`}>
+                  {current.overdue ? <AlertTriangle size={15} /> : <CalendarDays size={15} />}
+                  <span>{current.dueDate ? formatDate(current.dueDate) : 'No due date'}</span>
                 </div>
-              ) : (
-                <>
-                  <p className={`task-text ${form.description ? '' : 'task-text--empty'}`}>
-                    {form.description || 'No description yet.'}
-                  </p>
-                  {can.has('description') && (
-                    <Button variant="ghost" size="sm" onClick={() => {
-                      setDescriptionDraft(form.description ?? '');
-                      setDescriptionEditing(true);
-                    }}>
-                      <Pencil size={14} /> Edit
-                    </Button>
+              </div>
+              <div className="field detail-badges">
+                <span className="field__label">At a glance</span>
+                <div className="row gap-2" style={{ flexWrap: 'wrap' }}>
+                  <StatusBadge status={current.status} />
+                  <PriorityLabel priority={current.priority} />
+                  {(current.projectName || current.projectKey) && (
+                    <ProjectBadge name={current.projectName} projectKey={current.projectKey} />
                   )}
-                </>
-              )}
-            </div>
-          </section>
-
-          <section className="form-card">
-            <div className="form-card__header">
-              <span className="form-card__icon"><StatusIcon size={13} /></span>
-              <span className="form-card__title">Status &amp; assignee</span>
-            </div>
-            <div className="form-card__body stack gap-3">
-              <div className="form-grid">
-                <label className="field">
-                  <span className="field__label">Status</span>
-                  {can.has('status') ? (
-                    <select
-                      className="select"
-                      value={form.status}
-                      aria-label="Status"
-                      onChange={(event) => void persist({ status: event.target.value }, 'Status updated')}
-                    >
-                      {[
-                        'Backlog',
-                        'To Do',
-                        'In Progress',
-                        'In Review',
-                        'Testing',
-                        'Completed',
-                        'On Hold',
-                      ].map((status) => (
-                        <option key={status} value={status}>
-                          {status}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <StatusBadge status={form.status} />
-                  )}
-                </label>
-                <label className="field">
-                  <span className="field__label">Assignee</span>
-                  {can.has('assignedTo') ? (
-                    <select
-                      className="select"
-                      value={form.assignedTo ?? user?.id ?? ''}
-                      aria-label="Assignee"
-                      onChange={(event) => void persist({ assignedTo: event.target.value }, 'Assignee updated')}
-                    >
-                      {users.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="task-meta__value row gap-2">
-                      <Avatar name={form.assigneeName} size="sm" />
-                      {form.assigneeName ?? 'Unassigned'}
-                    </span>
-                  )}
-                </label>
+                </div>
               </div>
             </div>
           </section>
 
-          <section className="form-card">
-            <div className="form-card__header">
-              <span className="form-card__icon"><PriorityIcon priority={form.priority} /></span>
-              <span className="form-card__title">Priority &amp; dates</span>
+          <section className="detail-panel">
+            <div className="detail-panel__head">
+              <h3 className="detail-panel__title"><GitBranch size={15} /> Development</h3>
             </div>
-            <div className="form-card__body stack gap-3">
-              <div className="form-grid">
-                <label className="field">
-                  <span className="field__label">Priority</span>
-                  {can.has('priority') ? (
-                    <select
-                      className="select"
-                      value={form.priority}
-                      aria-label="Priority"
-                      onChange={(event) => void persist({ priority: event.target.value }, 'Priority updated')}
-                    >
-                      {PRIORITIES.map((priority) => (
-                        <option key={priority} value={priority}>
-                          {priority}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className={`priority-pill priority-pill--${form.priority.toLowerCase()}`}>
-                      <PriorityIcon priority={form.priority} />
-                      {form.priority}
-                    </span>
-                  )}
-                </label>
-                <label className="field">
-                  <span className="field__label">Start date</span>
-                  {can.has('startDate') ? (
-                    <input
-                      className="input"
-                      type="date"
-                      value={form.startDate?.slice(0, 10) ?? ''}
-                      aria-label="Start date"
-                      onChange={(event) => void persist({ startDate: event.target.value === '' ? undefined : event.target.value })}
-                    />
-                  ) : (
-                    <span className="task-meta__value">{formatDate(form.startDate)}</span>
-                  )}
-                </label>
-              </div>
-              <div className="form-grid">
-                <label className="field">
-                  <span className="field__label">Due date</span>
-                  {can.has('dueDate') ? (
-                    <input
-                      className="input"
-                      type="date"
-                      value={form.dueDate?.slice(0, 10) ?? ''}
-                      aria-label="Due date"
-                      onChange={(event) => void persist({ dueDate: event.target.value === '' ? undefined : event.target.value })}
-                    />
-                  ) : (
-                    <span className="task-meta__value">{formatDate(form.dueDate)}</span>
-                  )}
-                </label>
-                <label className="field">
-                  <span className="field__label">Est. hours</span>
-                  {can.has('estimatedHours') ? (
-                    <input
-                      className="input"
-                      type="number"
-                      min={0}
-                      step="0.5"
-                      value={estimateDraft}
-                      aria-label="Estimated hours"
-                      onChange={(event) => setEstimateDraft(event.target.value)}
-                      onBlur={() => commitHours('estimatedHours')}
-                    />
-                  ) : (
-                    <span className="task-meta__value">{form.estimatedHours ?? '—'}</span>
-                  )}
-                </label>
-                <label className="field">
-                  <span className="field__label">Actual hours</span>
-                  {can.has('actualHours') ? (
-                    <input
-                      className="input"
-                      type="number"
-                      min={0}
-                      step="0.5"
-                      value={actualDraft}
-                      aria-label="Actual hours"
-                      onChange={(event) => setActualDraft(event.target.value)}
-                      onBlur={() => commitHours('actualHours')}
-                    />
-                  ) : (
-                    <span className="task-meta__value">{form.actualHours ?? '—'}</span>
-                  )}
-                </label>
-              </div>
-              <div className="tiny" style={{ marginTop: -4 }}>
-                {form.dueDate ? (
-                  form.overdue ? (
-                    <span style={{ color: 'var(--danger)' }}>
-                      <AlertTriangle size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                      Overdue
-                    </span>
-                  ) : (
-                    <CalendarDays size={14} style={{ verticalAlign: '-3px', marginRight: 4 }} />
-                  )
+            <div className="dev-grid">
+              <div className="dev-item">
+                <span className="dev-item__label">Branch Name</span>
+                {current.branchName ? (
+                  <div className="dev-branch">
+                    <code className="dev-branch__name"><GitBranch size={13} /> {current.branchName}</code>
+                    <IconButton label={copied ? 'Branch copied' : 'Copy branch name'} onClick={() => void copyBranch()}>
+                      {copied ? <Check size={15} /> : <Copy size={15} />}
+                    </IconButton>
+                  </div>
                 ) : (
-                  <CalendarDays size={14} style={{ verticalAlign: '-3px', marginRight: 4 }} />
+                  <span className="dev-empty">No branch linked</span>
                 )}
-                {due}
+              </div>
+              <div className="dev-item">
+                <span className="dev-item__label">Pull Request</span>
+                {prUrl ? (
+                  <a className="btn btn--secondary btn--sm dev-link" href={prUrl} target="_blank" rel="noopener noreferrer">
+                    <GitPullRequest size={14} /> Open Pull Request <ExternalLink size={13} />
+                  </a>
+                ) : (
+                  <span className="dev-empty">No pull request linked</span>
+                )}
+              </div>
+              <div className="dev-item">
+                <span className="dev-item__label">Repository</span>
+                {repoUrl ? (
+                  <a className="btn btn--ghost btn--sm dev-link" href={repoUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={14} /> View Repository
+                  </a>
+                ) : (
+                  <span className="dev-empty">No repository linked</span>
+                )}
               </div>
             </div>
+            {!current.branchName && !prUrl && !repoUrl && (
+              <p className="detail-hint">
+                Track the Git branch and pull request for this task. Use <b>Edit Task</b> to add them at any time.
+              </p>
+            )}
           </section>
 
-          <section className="form-card">
-            <div className="form-card__header">
-              <span className="form-card__icon"><Tag size={13} /></span>
-              <span className="form-card__title">Tags</span>
-            </div>
-            <div className="form-card__body stack gap-3">
-              <div className="tags-input">
-                {form.tags.map((tag) => (
-                  <span className="tag-chip" key={tag}>
-                    <Tag size={12} />
-                    {tag}
-                    {can.has('tags') && (
-                      <button
-                        type="button"
-                        aria-label={`Remove tag ${tag}`}
-                        onClick={() => removeTag(tag)}
-                      >
-                        <X size={12} />
-                      </button>
-                    )}
-                  </span>
+          <section className="detail-panel">
+            <h3 className="detail-panel__title">Description</h3>
+            <p className={`task-description ${current.description ? '' : 'task-description--empty'}`}>
+              {current.description || 'No description yet.'}
+            </p>
+            {!!current.tags?.length && (
+              <div className="tags-row">
+                {current.tags.map((tag) => (
+                  <span className="tag-chip" key={tag}><TagIcon size={12} /> {tag}</span>
                 ))}
-                {can.has('tags') && (
-                  <input
-                    className="input tags-input__field"
-                    value={tagInput}
-                    placeholder={form.tags.length ? 'Add tag…' : 'Add a tag…'}
-                    aria-label="Add a tag"
-                    onChange={(event) => setTagInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ',') {
-                        event.preventDefault();
-                        addTag();
-                      } else if (event.key === 'Backspace' && !tagInput && form.tags.length) {
-                        removeTag(form.tags[form.tags.length - 1]);
-                      }
-                    }}
-                    onBlur={() => {
-                      if (tagInput.trim()) addTag();
-                    }}
-                  />
-                )}
               </div>
-            </div>
+            )}
+            {(current.estimatedHours != null || current.actualHours != null) && (
+              <div className="hours-row">
+                {current.estimatedHours != null && <span><Clock size={13} /> Estimated: {current.estimatedHours}h</span>}
+                {current.actualHours != null && <span><Clock size={13} /> Actual: {current.actualHours}h</span>}
+              </div>
+            )}
           </section>
 
-          <section className="form-card">
-            <div className="form-card__header">
-              <span className="form-card__icon"><Paperclip size={13} /></span>
-              <span className="form-card__title">Attachments</span>
-            </div>
-            <div className="form-card__body stack gap-3">
+          <div className="detail-columns">
+            <section className="detail-panel">
+              <h3 className="detail-panel__title"><Paperclip size={15} /> Attachments</h3>
               {!details && (
                 <div className="stack gap-2">
-                  <Skeleton className="skeleton--card" />
-                  <Skeleton className="skeleton--card" />
+                  <Skeleton className="skeleton--line skeleton--line-70" />
+                  <Skeleton className="skeleton--line skeleton--line-50" />
                 </div>
               )}
-              {details && details.attachments.length === 0 && (
-                <p className="small muted">No attachments yet.</p>
-              )}
+              {details && details.attachments.length === 0 && <p className="small muted">No attachments yet.</p>}
               {details && details.attachments.length > 0 && (
                 <div className="attachment-list">
                   {details.attachments.map((attachment) => (
                     <div className="attachment" key={attachment.id}>
                       <Paperclip size={15} className="muted" />
-                      <span className="attachment__name" title={attachment.name}>
-                        {attachment.name}
-                      </span>
-                      <Button variant="ghost" size="sm" onClick={() => void download(attachment.id, attachment.name)}>
-                        Download
-                      </Button>
+                      <span className="attachment__name" title={attachment.name}>{attachment.name}</span>
+                      <Button variant="ghost" size="sm" onClick={() => void download(attachment.id, attachment.name)}>Download</Button>
                     </div>
                   ))}
                 </div>
               )}
-              <label className="btn btn--secondary btn--sm" style={{ cursor: 'pointer' }}>
-                <Upload size={14} />
-                {uploading ? 'Uploading…' : 'Attach'}
+              <label className="btn btn--secondary btn--sm" style={{ cursor: 'pointer', marginTop: 10 }}>
+                <Upload size={14} /> {uploading ? 'Uploading…' : 'Attach file'}
                 <input
                   type="file"
                   hidden
@@ -593,80 +385,61 @@ export default function TaskView({
                   }}
                 />
               </label>
-            </div>
-          </section>
+            </section>
 
-          <section className="form-card">
-            <div className="form-card__header">
-              <span className="form-card__icon"><Send size={13} /></span>
-              <span className="form-card__title">
-                Comments{' '}
-                <span className="badge badge--muted" style={{ marginLeft: 4 }}>
-                  {details?.comments.length ?? 0}
-                </span>
-              </span>
-            </div>
-            <div className="form-card__body stack gap-3">
-              {details && details.comments.length === 0 && <p className="small muted">No comments yet.</p>}
-              <div className="comment-list">
-                {details?.comments.map((comment) => (
-                  <div className="comment" key={comment.id}>
-                    <Avatar name={comment.by} size="sm" />
-                    <div className="comment__body">
-                      <div className="comment__head">
-                        <span className="comment__author">{comment.by}</span>
-                        <span className="comment__time">{timeAgo(comment.createdAt)}</span>
-                      </div>
-                      <p className="comment__text">{comment.text}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="comment-form">
-                <Avatar name={user?.fullName} size="sm" />
-                <input
-                  className="input"
-                  value={commentText}
-                  placeholder="Write a comment…"
-                  aria-label="Write a comment"
-                  onChange={(event) => setCommentText(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      void postComment();
-                    }
-                  }}
-                />
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void postComment()}
-                  disabled={commentBusy || !commentText.trim()}
-                >
-                  <Send size={14} /> Post
-                </Button>
-              </div>
-            </div>
-          </section>
-
-          <section className="form-card">
-            <div className="form-card__header">
-              <span className="form-card__icon"><CalendarDays size={13} /></span>
-              <span className="form-card__title">Activity</span>
-            </div>
-            <div className="form-card__body stack gap-3">
+            <section className="detail-panel">
+              <h3 className="detail-panel__title"><ActivityIcon size={15} /> Activity</h3>
               <div className="activity">
                 {details?.activity.map((entry) => (
                   <div className="activity__item" key={entry.id}>
                     <span className="activity__dot" />
-                    <span>
-                      <b>{entry.by}</b> {entry.message}
-                    </span>
+                    <span><b>{entry.by}</b> {entry.message}</span>
                     <span className="activity__time">{timeAgo(entry.createdAt)}</span>
                   </div>
                 ))}
                 {details && details.activity.length === 0 && <p className="small muted">No activity yet.</p>}
               </div>
+            </section>
+          </div>
+
+          <section className="detail-panel">
+            <h3 className="detail-panel__title">
+              <MessageSquare size={15} /> Comments
+              <span className="badge badge--muted">{details?.comments.length ?? 0}</span>
+            </h3>
+            {details && details.comments.length === 0 && <p className="small muted">No comments yet. Start the conversation below.</p>}
+            <div className="comment-list">
+              {details?.comments.map((comment) => (
+                <div className="comment" key={comment.id}>
+                  <Avatar name={comment.by} size="sm" />
+                  <div className="comment__body">
+                    <div className="comment__head">
+                      <span className="comment__author">{comment.by}</span>
+                      <span className="comment__time">{timeAgo(comment.createdAt)}</span>
+                    </div>
+                    <p className="comment__text">{comment.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="comment-form">
+              <Avatar name={user?.fullName} size="sm" />
+              <input
+                className="input"
+                value={commentText}
+                placeholder="Write a comment…"
+                aria-label="Write a comment"
+                onChange={(event) => setCommentText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void postComment();
+                  }
+                }}
+              />
+              <Button variant="primary" size="sm" onClick={() => void postComment()} disabled={commentBusy || !commentText.trim()}>
+                <Send size={14} /> Post
+              </Button>
             </div>
           </section>
         </div>
@@ -675,8 +448,8 @@ export default function TaskView({
       <ConfirmDialog
         open={confirmDelete}
         title="Delete this task?"
-        message={`${form.taskId} will be permanently deleted, including its comments and attachments. This cannot be undone.`}
-        confirmLabel="Delete task"
+        message={`${current.taskId} will be permanently deleted, including its comments and attachments. This cannot be undone.`}
+        confirmLabel="Delete Task"
         destructive
         onConfirm={remove}
         onClose={() => setConfirmDelete(false)}

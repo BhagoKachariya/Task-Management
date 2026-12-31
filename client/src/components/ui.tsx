@@ -5,6 +5,8 @@ import {
   ArrowUp,
   CheckCircle2,
   CircleDot,
+  Eye,
+  EyeOff,
   Info,
   X,
 } from 'lucide-react';
@@ -19,6 +21,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Brand } from './Brand';
 
 export function cn(...values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ');
@@ -74,6 +77,7 @@ const PriorityIconMap = {
   Low: ArrowDown,
   Medium: ArrowRight,
   High: ArrowUp,
+  Urgent: AlertTriangle,
   Critical: AlertTriangle,
 };
 
@@ -105,13 +109,14 @@ export function PriorityLabel({ priority }: { priority: string }) {
 }
 
 const STATUS_SLUG: Record<string, string> = {
-  Backlog: 'backlog',
+  Backlog: 'todo',
   'To Do': 'todo',
   'In Progress': 'in-progress',
   'In Review': 'in-review',
-  Testing: 'testing',
+  Review: 'in-review',
+  Testing: 'in-review',
   Completed: 'completed',
-  'On Hold': 'on-hold',
+  'On Hold': 'todo',
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -143,7 +148,7 @@ export function PriorityPicker({
         aria-label={label}
         style={{ border: 0, background: 'transparent', padding: 0, outline: 'none' }}
       >
-        {['Low', 'Medium', 'High', 'Critical'].map((p) => (
+        {['Low', 'Medium', 'High', 'Urgent'].map((p) => (
           <option key={p} value={p}>
             {p}
           </option>
@@ -162,7 +167,68 @@ export function Button({
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost';
   size?: 'sm' | 'md' | 'lg';
 }) {
-  return <button className={`btn btn--${variant} btn--${size === 'md' ? '' : size} ${className ?? ''}`} {...props} />;
+  return <button className={cn('btn', `btn--${variant}`, size !== 'md' && `btn--${size}`, className)} {...props} />;
+}
+
+export function PasswordInput({
+  label,
+  error,
+  id,
+  ...props
+}: React.InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; id?: string }) {
+  const [show, setShow] = useState(false);
+  return (
+    <label className="field field--required" htmlFor={id}>
+      <span className="field__label">{label}</span>
+      <div className="password-wrap">
+        <input
+          id={id}
+          type={show ? 'text' : 'password'}
+          className={cn('input', error && 'input--invalid')}
+          autoComplete={props.autoComplete ?? 'current-password'}
+          {...props}
+        />
+        <button
+          type="button"
+          className="password-toggle"
+          aria-label={show ? 'Hide password' : 'Show password'}
+          aria-pressed={show}
+          onClick={() => setShow((v) => !v)}
+        >
+          {show ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      </div>
+      {error && <span className="field__error">{error}</span>}
+    </label>
+  );
+}
+
+export function AuthShell({
+  title,
+  subtitle,
+  children,
+  footer,
+}: {
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <main className="auth-page">
+      <div className="auth-card card">
+        <div className="auth-brand">
+          <Brand />
+        </div>
+        <div className="stack gap-1">
+          <h1 className="text-lg font-bold">{title}</h1>
+          <p className="tiny muted">{subtitle}</p>
+        </div>
+        {children}
+        {footer}
+      </div>
+    </main>
+  );
 }
 
 export function IconButton({
@@ -288,6 +354,11 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  // Parents usually pass an inline onClose, so keep the latest one in a ref.
+  // The setup effect must only run when the modal opens, otherwise every
+  // keystroke inside a form would re-run it and steal focus back to the close button.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -321,7 +392,7 @@ export function Modal({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
       trap(event);
     };
@@ -333,7 +404,7 @@ export function Modal({
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
