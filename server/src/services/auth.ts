@@ -2,7 +2,6 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { env } from '../config/env';
-import { checkOtp, sendOtp } from './otp';
 import { User, UserDoc } from '../models/User';
 import { createUserSchema, loginSchema, registerSchema, signupSchema } from '../validators/auth';
 import { AppError } from '../utils/AppError';
@@ -36,8 +35,7 @@ export async function signup(data: z.infer<typeof signupSchema>) {
     fullName: data.fullName, email: data.email, password: await bcrypt.hash(data.password, 12),
     role: 'member', status: 'approved', department: data.department ?? undefined, designation: data.designation ?? undefined,
   });
-  await sendOtp(user.email);
-  return { otpRequired: true, email: user.email, message: 'We sent a code to your email.' };
+  return session(user);
 }
 
 export async function login({ email, password }: z.infer<typeof loginSchema>) {
@@ -47,14 +45,5 @@ export async function login({ email, password }: z.infer<typeof loginSchema>) {
   if (!ok) throw new AppError(401, 'Email or password is incorrect');
   if (!user.isActive) throw new AppError(401, 'Your account is deactivated. Contact an admin.');
   if (user.status === 'rejected') throw new AppError(401, 'Your account was rejected. Contact an admin.');
-  // Password is correct: the emailed code is the second step
-  await sendOtp(user.email);
-  return { otpRequired: true, email: user.email };
-}
-
-export async function verifyOtp(email: string, code: string) {
-  await checkOtp(email, code);
-  const user = await User.findOneAndUpdate({ email }, { emailVerified: true }, { returnDocument: 'after' });
-  if (!user || !user.isActive || user.status === 'rejected') throw new AppError(401, 'This account cannot sign in. Contact an admin.');
   return session(user);
 }

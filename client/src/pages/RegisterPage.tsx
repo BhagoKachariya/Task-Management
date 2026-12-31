@@ -1,13 +1,11 @@
 import { Mail, Lock, User as UserIcon, Building2, Briefcase } from 'lucide-react';
-import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { signUp, useAppDispatch, useAppSelector } from '../store';
-import OtpForm from '../components/OtpForm';
 import { Brand } from '../components/Brand';
-import { Button, useToast } from '../components/ui';
+import { Button } from '../components/ui';
 
 const schema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required'),
@@ -30,19 +28,14 @@ const FIELD_ICONS: Record<string, React.ReactNode> = {
 
 export default function RegisterPage() {
   const navigate = useNavigate();
-  const [otpEmail, setOtpEmail] = useState('');
   const { user, error } = useAppSelector((s) => s.auth);
   const dispatch = useAppDispatch();
-  const toast = useToast();
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Values>({ resolver: zodResolver(schema) });
   if (user) return <Navigate to="/" replace />;
-  if (otpEmail) return <OtpForm email={otpEmail} onBack={() => setOtpEmail('')} />;
 
   const onSubmit = async (v: Values) => {
     const result = await dispatch(signUp(v));
-    if (signUp.rejected.match(result)) return;
-    toast(result.payload.message);
-    setOtpEmail(result.payload.email);
+    if (signUp.fulfilled.match(result)) navigate('/', { replace: true });
   };
 
   const field = (name: keyof Values, label: string, type = 'text') => (

@@ -5,7 +5,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { signIn, useAppDispatch, useAppSelector } from '../store';
-import OtpForm from '../components/OtpForm';
 import { Brand } from '../components/Brand';
 import { Button } from '../components/ui';
 
@@ -22,16 +21,14 @@ const FIELD_ICONS: Record<string, React.ReactNode> = {
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [otpEmail, setOtpEmail] = useState('');
   const { user, error } = useAppSelector((s) => s.auth);
   const dispatch = useAppDispatch();
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Values>({ resolver: zodResolver(schema) });
   if (user) return <Navigate to="/" replace />;
-  if (otpEmail) return <OtpForm email={otpEmail} onBack={() => setOtpEmail('')} />;
 
   const onSubmit = async (v: Values) => {
     const result = await dispatch(signIn(v));
-    if (signIn.fulfilled.match(result)) setOtpEmail(result.payload);
+    if (signIn.fulfilled.match(result)) navigate('/', { replace: true });
   };
 
   const field = (name: keyof Values, label: string, type = 'text') => (

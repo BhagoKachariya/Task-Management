@@ -1,5 +1,4 @@
 import { RequestHandler } from 'express';
-import { z } from 'zod';
 import * as auth from '../services/auth';
 import { createUserSchema, loginSchema, registerSchema, signupSchema } from '../validators/auth';
 
@@ -20,7 +19,6 @@ export const addUser: RequestHandler = async (req, res) => {
   const user = await auth.createUser(createUserSchema.parse(req.body));
   res.status(201).json({ user: auth.toPublic(user) });
 };
-export const verifyOtp: RequestHandler = async (req, res) => {
-  const { email, code } = z.object({ email: z.string().trim().toLowerCase().pipe(z.email()), code: z.string().regex(/^\d{6}$/, 'Enter the 6 digit code') }).parse(req.body);
-  res.json(await auth.verifyOtp(email, code));
+export const verifyOtp: RequestHandler = async (_req, res) => {
+  res.status(410).json({ message: 'OTP verification has been removed. Use login instead.' });
 };

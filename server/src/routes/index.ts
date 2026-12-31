@@ -17,7 +17,6 @@ const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10 });
 router.post('/auth/register', limiter, c.register);
 router.post('/auth/login', authLimiter, c.login);
 router.post('/auth/signup', authLimiter, c.signup);
-router.post('/auth/verify-otp', rateLimit({ windowMs: 15 * 60_000, limit: 20 }), c.verifyOtp);
 router.get('/auth/me', protect, c.me);
 router.route('/users').all(protect, allow('admin')).get(u.list).post(c.addUser);
 router.route('/users/:id').all(protect, allow('admin')).get(u.get).put(u.update).delete(u.remove);
