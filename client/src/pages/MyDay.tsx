@@ -95,7 +95,50 @@ function greeting() {
 export default function MyDay() {
   const user = useAppSelector((state) => state.auth.user);
   const toast = useToast();
-  const { data, error, reload } = useGet<Day>('/my-day');
+  const { data: rawDay, error, reload } = useGet<Day>('/my-day');
+  // Treat a partial or unexpected API payload as empty lists instead of crashing
+  // the whole page while reading tasks/todo/completed/progress.
+  const data = useMemo<Day | undefined>(() => {
+    if (!rawDay || typeof rawDay !== 'object' || Array.isArray(rawDay)) return undefined;
+    const tasks = Array.isArray(rawDay.tasks) ? rawDay.tasks : [];
+    const todo = Array.isArray(rawDay.todo) ? rawDay.todo : tasks.filter((task) => task.status !== 'Completed');
+    const completed = Array.isArray(rawDay.completed) ? rawDay.completed : tasks.filter((task) => task.completedToday);
+    const progress = Array.isArray(rawDay.progress)
+      ? rawDay.progress
+      : todo.filter((task) => task.status !== 'To Do');
+    const count = (status: string) => tasks.filter((task) => task.status === status).length;
+    const stats: Stats = rawDay.stats
+      ? {
+          total: rawDay.stats.total ?? tasks.length,
+          pending: rawDay.stats.pending ?? todo.length,
+          todo: rawDay.stats.todo ?? count('To Do'),
+          inProgress: rawDay.stats.inProgress ?? count('In Progress'),
+          review: rawDay.stats.review ?? count('In Review'),
+          completed: rawDay.stats.completed ?? count('Completed'),
+          completedToday: rawDay.stats.completedToday ?? completed.length,
+          overdue: rawDay.stats.overdue ?? tasks.filter((task) => task.overdue).length,
+        }
+      : {
+          total: tasks.length,
+          pending: todo.length,
+          todo: count('To Do'),
+          inProgress: count('In Progress'),
+          review: count('In Review'),
+          completed: count('Completed'),
+          completedToday: completed.length,
+          overdue: tasks.filter((task) => task.overdue).length,
+        };
+    return {
+      ...rawDay,
+      tasks,
+      todo,
+      completed,
+      progress,
+      stats,
+      blockers: typeof rawDay.blockers === 'string' ? rawDay.blockers : '',
+      today: rawDay.today ?? new Date().toISOString(),
+    };
+  }, [rawDay]);
   useTasksChanged(reload);
   const { projects, loaded: projectsLoaded } = useProjects();
 

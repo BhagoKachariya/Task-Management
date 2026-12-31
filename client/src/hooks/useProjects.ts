@@ -27,5 +27,6 @@ export function useProjects() {
   const { data, error, reload } = useGet<Project[]>('/projects');
   // Project renames, deletions and task counts change together with task data.
   useTasksChanged(reload);
-  return { projects: data ?? [], loaded: data !== undefined, error, reload };
+  const projects = Array.isArray(data) ? data : [];
+  return { projects, loaded: data !== undefined, error, reload };
 }

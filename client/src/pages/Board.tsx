@@ -64,7 +64,7 @@ export default function Board() {
   const toast = useToast();
 
   useEffect(() => {
-    if (data) setTasks(data.items);
+    if (data) setTasks(Array.isArray(data.items) ? data.items : []);
   }, [data]);
 
   useEffect(() => {

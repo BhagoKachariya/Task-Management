@@ -6,7 +6,8 @@ import { Dropdown } from './ui';
 type Notification = { id: string; message: string; read: boolean };
 
 export default function Notifications() {
-  const { data, error, reload } = useGet<{ unread: number; items: Notification[] }>('/notifications');
+  const { data: raw, error, reload } = useGet<{ unread: number; items: Notification[] }>('/notifications');
+  const data = raw && typeof raw === 'object' && Array.isArray(raw.items) ? raw : undefined;
 
   return (
     <Dropdown
